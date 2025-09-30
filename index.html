@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini Jogo de Cartas — Yu-Gi-Oh! (demo)</title>
+  <style>
+    /* Reset simples */
+    *{box-sizing:border-box;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial}
+    :root{
+      --bg:#0b1220;--card:#f8f4ef;--accent:#0ea5a0;--muted:#9aa5b1
+    }
+    body{margin:0;background:linear-gradient(180deg,#071227 0%, #0b1220 100%);color:var(--card);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+
+    .app{width:1000px;max-width:98vw;background:rgba(255,255,255,0.03);border-radius:12px;padding:18px;box-shadow:0 8px 30px rgba(0,0,0,0.6)}
+    header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+
+    .board{display:grid;grid-template-columns:1fr 360px;gap:12px}
+    .play-area{background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;min-height:360px}
+
+    .zone{border:1px dashed rgba(255,255,255,0.06);padding:10px;border-radius:8px;margin-bottom:10px}
+    .zone h3{margin:0 0 8px 0;font-size:13px;color:var(--muted)}
+
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    .card{width:120px;background:linear-gradient(180deg,#fff 0%, #f3efe6 100%);color:#111;border-radius:8px;padding:8px;box-shadow:0 6px 14px rgba(2,6,23,0.4);cursor:pointer;user-select:none}
+    .card.small{width:84px;padding:6px;font-size:13px}
+    .card .name{font-weight:700;font-size:13px;margin-bottom:6px}
+    .card .stat{font-size:12px;color:#333}
+
+    .hand{min-height:84px;background:linear-gradient(90deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:8px;border-radius:8px}
+
+    aside{background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;height:100%}
+    .log{height:220px;overflow:auto;background:rgba(255,255,255,0.01);padding:8px;border-radius:6px;font-size:13px}
+
+    button{background:var(--accent);border:0;padding:8px 12px;border-radius:8px;color:#062226;font-weight:700;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--card)}
+
+    .lp{display:flex;gap:8px;align-items:center}
+    .lp .value{font-weight:800;font-size:20px}
+
+    footer{margin-top:12px;font-size:13px;color:var(--muted);display:flex;justify-content:space-between}
+
+    /* field card styling */
+    .field-slot{width:140px;height:160px;background:linear-gradient(180deg,rgba(255,255,255,0.01),rgba(255,255,255,0.02));display:flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid rgba(255,255,255,0.03)}
+    .field-slot.empty{opacity:0.45}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Mini Demo: Jogo de Cartas (inspirado em Yu-Gi-Oh!)</h1>
+      <div class="controls">
+        <div class="lp">Você LP: <span id="player-lp" class="value">8000</span></div>
+        <div class="lp">CPU LP: <span id="cpu-lp" class="value">8000</span></div>
+        <button id="draw-btn">Comprar</button>
+        <button id="end-btn" class="ghost">Terminar Turno</button>
+      </div>
+    </header>
+
+    <div class="board">
+      <main class="play-area">
+        <section class="zone">
+          <h3>Campo do oponente</h3>
+          <div class="row" id="cpu-field"></div>
+        </section>
+
+        <section class="zone">
+          <h3>Seu campo</h3>
+          <div class="row" id="player-field"></div>
+        </section>
+
+        <section class="zone hand">
+          <h3>Sua mão</h3>
+          <div class="row" id="player-hand"></div>
+        </section>
+      </main>
+
+      <aside>
+        <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+          <div style="flex:1">
+            <strong>Deck</strong>
+            <div id="deck-count" style="font-size:13px;color:var(--muted)">Cartas no deck: 0</div>
+          </div>
+          <div>
+            <button id="shuffle-btn" class="ghost">Embaralhar</button>
+          </div>
+        </div>
+
+        <div>
+          <strong>Log de Ações</strong>
+          <div class="log" id="log"></div>
+        </div>
+
+        <div style="margin-top:10px">
+          <strong>Instruções rápidas</strong>
+          <div style="font-size:13px;color:var(--muted);margin-top:6px">
+            - Clique em uma carta na mão para invocá-la ao campo (máx 5 slots).<br>
+            - Clique em uma carta do seu campo para selecionar e atacar uma carta inimiga ou atacar direto se estiver vazio.<br>
+            - Cada ataque subtrai ATK da vida do oponente (simples para demo).<br>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer>
+      <div>Criado como demo educacional — mecânicas simplificadas.</div>
+      <div>Quer recursos extras (duelo por redes, mais efeitos)? Peça e eu adiciono!</div>
+    </footer>
+  </div>
+
+  <script>
+    // --- Dados de cartas (exemplo simples) ---
+    const SAMPLE_CARDS = [
+      {id:1,name:'Dragão Negro',atk:2600,def:2100},
+      {id:2,name:'Mago Negro',atk:2500,def:2100},
+      {id:3,name:'Cavaleiro de Marte',atk:1800,def:1200},
+      {id:4,name:'Guerreiro Lendário',atk:2300,def:2000},
+      {id:5,name:'Dragão Branco',atk:3000,def:2500},
+      {id:6,name:'Soldado da Luz',atk:1500,def:1300},
+      {id:7,name:'Goblin Arqueiro',atk:1200,def:800},
+      {id:8,name:'Bestia Selvagem',atk:2000,def:1500},
+      {id:9,name:'Sábio Ancião',atk:1000,def:2500},
+      {id:10,name:'Meca-Titan',atk:2100,def:1900}
+    ];
+
+    // --- Estado do jogo ---
+    const state = {
+      deck: [],
+      hand: [],
+      playerField: [null,null,null,null,null],
+      cpuField: [null,null,null,null,null],
+      playerLP:8000,
+      cpuLP:8000,
+      selectedCardIndex:null, // índice no campo do jogador para ataque
+      phase:'player' // 'player' ou 'cpu'
+    };
+
+    // --- Helpers DOM ---
+    const $ = id => document.getElementById(id);
+    const logEl = $('log');
+    const deckCountEl = $('deck-count');
+
+    function log(text){
+      const p = document.createElement('div');p.textContent = `${new Date().toLocaleTimeString()} — ${text}`;
+      logEl.prepend(p);
+    }
+
+    // --- Inicialização do deck ---
+    function buildDeck(){
+      // para demo, cria 30 cartas aleatórias a partir de SAMPLE_CARDS
+      const deck = [];
+      for(let i=0;i<30;i++){
+        const base = SAMPLE_CARDS[Math.floor(Math.random()*SAMPLE_CARDS.length)];
+        deck.push({...base,uid: `${base.id}_${i}`});
+      }
+      state.deck = deck;
+      updateDeckCount();
+    }
+
+    function shuffleDeck(){
+      for(let i=state.deck.length-1;i>0;i--){
+        const j = Math.floor(Math.random()*(i+1));
+        [state.deck[i], state.deck[j]] = [state.deck[j], state.deck[i]];
+      }
+      log('Deck embaralhado');
+      updateDeckCount();
+      render();
+    }
+
+    function drawCard(toHand=true){
+      if(state.deck.length===0){log('Deck vazio — não é possível comprar');return}
+      const card = state.deck.pop();
+      if(toHand){
+        if(state.hand.length>=10){log('Mão cheia — carta descartada automaticamente');return}
+        state.hand.push(card);
+        log(`Você comprou: ${card.name} (ATK ${card.atk})`);
+      }
+      updateDeckCount(); render();
+      return card;
+    }
+
+    function updateDeckCount(){deckCountEl.textContent = `Cartas no deck: ${state.deck.length}`}
+
+    // --- Renderização ---
+    function mkCardEl(card, small=false){
+      const el = document.createElement('div');el.className = 'card' + (small? ' small':'');
+      el.innerHTML = `<div class="name">${card.name}</div><div class="stat">ATK ${card.atk} • DEF ${card.def}</div>`;
+      return el;
+    }
+
+    function render(){
+      // mão
+      const handRoot = $('player-hand'); handRoot.innerHTML='';
+      state.hand.forEach((c,idx)=>{
+        const el = mkCardEl(c);
+        el.addEventListener('click',()=>{summonFromHand(idx)});
+        handRoot.appendChild(el);
+      });
+
+      // player field
+      const pf = $('player-field'); pf.innerHTML='';
+      state.playerField.forEach((c,idx)=>{
+        const slot = document.createElement('div');slot.className='field-slot' + (c? '':' empty');
+        if(c){
+          const cardEl = mkCardEl(c, true);
+          cardEl.addEventListener('click',()=>{onSelectPlayerField(idx)});
+          slot.appendChild(cardEl);
+        } else {
+          slot.textContent = 'Vazio';slot.style.color='var(--muted)';
+        }
+        pf.appendChild(slot);
+      });
+
+      // cpu field
+      const cf = $('cpu-field'); cf.innerHTML='';
+      state.cpuField.forEach((c,idx)=>{
+        const slot = document.createElement('div');slot.className='field-slot' + (c? '':' empty');
+        if(c){
+          const cardEl = mkCardEl({...c,name:'Carteada (escondido)'}, true);
+          // ataque em cartas do oponente
+          slot.appendChild(cardEl);
+        } else {
+          slot.textContent = 'Vazio';slot.style.color='var(--muted)';
+        }
+        cf.appendChild(slot);
+      });
+
+      // LP
+      $('player-lp').textContent = state.playerLP;
+      $('cpu-lp').textContent = state.cpuLP;
+    }
+
+    // --- Jogabilidade ---
+    function summonFromHand(handIdx){
+      if(state.phase !== 'player'){log('Não é seu turno');return}
+      const openIndex = state.playerField.findIndex(x=>x===null);
+      if(openIndex===-1){log('Campo cheio — não é possível invocar');return}
+      const card = state.hand.splice(handIdx,1)[0];
+      state.playerField[openIndex] = card;
+      log(`Invocado ${card.name} no campo (slot ${openIndex+1})`);
+      render();
+    }
+
+    function onSelectPlayerField(slotIdx){
+      const card = state.playerField[slotIdx];
+      if(!card){log('Slot vazio');return}
+      // se já selecionado, desseleciona
+      if(state.selectedCardIndex === slotIdx){ state.selectedCardIndex = null; log('Carta desmarcada'); render(); return }
+      state.selectedCardIndex = slotIdx; log(`Carta selecionada: ${card.name} — clique em uma carta inimiga para atacar ou clique novamente para desmarcar`);
+      // set temporary highlight (very simple)
+      render();
+      // adicionar listeners para atacar
+      const cpuFieldRoot = $('cpu-field');
+      [...cpuFieldRoot.children].forEach((child,idx)=>{
+        child.style.cursor='pointer';
+        child.addEventListener('click', ()=>{ playerAttack(idx) }, {once:true});
+      });
+    }
+
+    function playerAttack(cpuSlotIdx){
+      if(state.selectedCardIndex===null){log('Nenhuma carta selecionada');return}
+      const attacker = state.playerField[state.selectedCardIndex];
+      const defender = state.cpuField[cpuSlotIdx];
+      if(defender){
+        // batalha simples: compara ATK
+        log(`${attacker.name} ataca ${defender.name}`);
+        if(attacker.atk > defender.atk){
+          state.cpuField[cpuSlotIdx] = null; log(`${defender.name} destruída`);
+          state.cpuLP -= (attacker.atk - defender.atk); log(`Dano por batalha: ${attacker.atk - defender.atk} ao oponente`);
+        } else if(attacker.atk < defender.atk){
+          state.playerField[state.selectedCardIndex] = null; log(`Sua carta foi destruída e você sofreu dano de ${defender.atk - attacker.atk}`);
+          state.playerLP -= (defender.atk - attacker.atk);
+        } else {
+          state.playerField[state.selectedCardIndex] = null; state.cpuField[cpuSlotIdx]=null; log('Ambas as cartas foram destruídas em batalha (empate)');
+        }
+      } else {
+        // ataque direto
+        log(`${attacker.name} ataca diretamente e causa ${attacker.atk} de dano`);
+        state.cpuLP -= attacker.atk;
+      }
+      state.selectedCardIndex = null; render(); checkWin();
+    }
+
+    function checkWin(){
+      if(state.cpuLP <=0){ log('Você VENCEU!'); state.cpuLP = 0; render(); disableControls(); }
+      if(state.playerLP <=0){ log('Você PERDEU.'); state.playerLP = 0; render(); disableControls(); }
+    }
+
+    function disableControls(){ $('draw-btn').disabled=true; $('end-btn').disabled=true }
+
+    // --- CPU simples ---
+    function cpuPlay(){
+      // comprando e invocando aleatoriamente
+      const c = drawCard(false); // draw to nowhere for cpu, but we'll pick from deck
+      if(state.deck.length>0){
+        const rnd = state.deck.pop();
+        // tenta invocar
+        const open = state.cpuField.findIndex(x=>x===null);
+        if(open!==-1){ state.cpuField[open]= rnd; log(`CPU invocou uma carta`); }
+      }
+      // se tiver uma carta no campo, tenta atacar direto com a primeira
+      const attacker = state.cpuField.find(c=>c!==null);
+      if(attacker){
+        if(state.playerField.every(x=>x===null)){
+          log('CPU ataca direto'); state.playerLP -= attacker.atk; render(); checkWin();
+        } else {
+          // ataca uma carta aleatória sua
+          const targets = state.playerField.map((c,idx)=>c?idx:null).filter(x=>x!==null);
+          if(targets.length>0){
+            const t = targets[Math.floor(Math.random()*targets.length)];
+            const defender = state.playerField[t];
+            if(attacker.atk > defender.atk){ state.playerField[t]=null; state.playerLP -= (attacker.atk - defender.atk); log('CPU venceu uma batalha'); }
+            else if(attacker.atk < defender.atk){ state.cpuField[state.cpuField.indexOf(attacker)]=null; state.cpuLP -= (defender.atk - attacker.atk); log('CPU perdeu uma batalha'); }
+            else { state.playerField[t]=null; state.cpuField[state.cpuField.indexOf(attacker)]=null; log('Ambas as cartas destruídas (CPU)'); }
+            render(); checkWin();
+          }
+        }
+      }
+    }
+
+    // --- Eventos UI ---
+    $('shuffle-btn').addEventListener('click',()=>shuffleDeck());
+    $('draw-btn').addEventListener('click',()=>{ if(state.phase!=='player'){log('Não é seu turno');return} drawCard(); });
+    $('end-btn').addEventListener('click',()=>{
+      if(state.phase!=='player')return; state.phase='cpu'; log('Turno do jogador finalizado — CPU joga');
+      // CPU joga com pequena pausa
+      setTimeout(()=>{ cpuPlay(); state.phase='player'; log('É seu turno novamente'); render(); }, 800);
+    });
+
+    // --- Inicialização ---
+    buildDeck(); shuffleDeck();
+    // compra inicial 5 cartas
+    for(let i=0;i<5;i++) drawCard();
+    // coloca 1 carta para CPU
+    const c = state.deck.pop(); state.cpuField[0]=c; log('CPU colocou uma carta em posição defensiva (oculta)');
+    render();
+
+  </script>
+</body>
+</html>
